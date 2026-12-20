@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3efe6">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="StavePad">
+  <title>StavePad · 五线谱节拍跟谱器</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header & Song Switcher -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">𝄞</div>
+        <div class="brand-copy">
+          <h1>StavePad</h1>
+          <p>五线谱节拍跟谱器</p>
+        </div>
+      </div>
+
+      <div class="song-picker-wrap">
+        <label class="sr-only" for="songSelect">选择曲目</label>
+        <select id="songSelect" class="song-select" aria-label="选择曲目"></select>
+        <div id="songChips" class="song-chips" role="tablist" aria-label="快速选曲"></div>
+        <button id="focusModeBtn" class="btn btn-ghost" type="button" aria-pressed="false" title="专注谱面模式（隐藏辅助区，适合 iPad 谱架）">
+          专注谱面
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Control Deck: Transport + BPM + Metronome & Beat Checkboxes -->
+    <section class="control-deck" aria-label="播放与节拍控制">
+      <!-- Playback controls -->
+      <div class="deck-group transport-group">
+        <button id="playPauseBtn" class="btn btn-primary" type="button">
+          <span class="btn-icon" aria-hidden="true">▶</span>
+          <span class="btn-text">开始跟拍</span>
+        </button>
+        <button id="resetBtn" class="btn btn-secondary" type="button" title="回到开头 (R)">
+          ↺ 重置
+        </button>
+        <div class="step-controls" role="group" aria-label="逐拍切换">
+          <button id="prevBeatBtn" class="btn btn-icon-only" type="button" title="上一拍 (←)">◀</button>
+          <button id="nextBeatBtn" class="btn btn-icon-only" type="button" title="下一拍 (→)">▶</button>
+        </div>
+        <div class="quick-flags">
+          <label class="flag-toggle" title="默认关闭，由你自己弹奏；勾选后播放时会同步发出钢琴示范音">
+            <input type="checkbox" id="pianoSoundToggle">
+            <span>听示范音</span>
+          </label>
+          <label class="flag-toggle" title="开始前先给一小节预备拍">
+            <input type="checkbox" id="countInToggle">
+            <span>预备拍</span>
+          </label>
+          <label class="flag-toggle" title="播完后自动从头循环">
+            <input type="checkbox" id="loopToggle">
+            <span>循环</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Tempo (BPM) -->
+      <div class="deck-group tempo-group">
+        <div class="tempo-head">
+          <span class="deck-label">速度 (BPM)</span>
+          <strong class="tempo-readout"><span id="bpmValue">96</span> <small>拍/分</small></strong>
+        </div>
+        <div class="tempo-slider-row">
+          <button id="bpmMinusBtn" class="mini-btn" type="button" aria-label="减速">−</button>
+          <input id="bpmSlider" type="range" min="48" max="152" step="2" value="96" aria-label="节拍速度">
+          <button id="bpmPlusBtn" class="mini-btn" type="button" aria-label="加速">+</button>
+        </div>
+        <div class="tempo-presets">
+          <button type="button" class="preset-btn" data-bpm="68">慢练 68</button>
+          <button type="button" class="preset-btn" data-bpm="default">原速</button>
+          <button type="button" class="preset-btn" data-bpm="120">轻快 120</button>
+        </div>
+      </div>
+
+      <!-- Metronome Master Switch + Per-Beat Checkboxes -->
+      <div class="deck-group metronome-group">
+        <div class="metro-header">
+          <label class="metro-master" for="metronomeToggle">
+            <input type="checkbox" id="metronomeToggle" checked>
+            <span class="custom-check" aria-hidden="true"></span>
+            <span class="metro-title">节拍器</span>
+            <span id="metronomeStatusBadge" class="metro-status-badge is-on">已开启</span>
+          </label>
+          <span id="timeSigHint" class="timesig-hint">4/4 拍 · 勾选发声拍</span>
+        </div>
+        <div id="beatCheckboxes" class="beat-checkbox-row" role="group" aria-label="逐拍勾选控制"></div>
+      </div>
+    </section>
+
+    <!-- Now -> Next Cue Strip -->
+    <section class="cue-strip" aria-live="polite">
+      <div class="cue-position">
+        <div class="pos-meta">
+          <span id="positionText" class="pos-text">第 1 / 8 小节 · 第 1 拍</span>
+          <span id="countInBanner" class="countin-badge" hidden>预备拍 · 1</span>
+        </div>
+        <div class="progress-track" aria-hidden="true">
+          <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="cue-cards">
+        <div class="cue-card cue-now">
+          <span class="cue-tag">当前弹奏</span>
+          <div class="cue-main">
+            <strong id="nowNoteName" class="cue-pitch">C4</strong>
+            <span id="nowNoteDetail" class="cue-detail">do · 哆 · 1 拍</span>
+          </div>
+          <span id="nowLyric" class="cue-lyric">「两」</span>
+        </div>
+
+        <div id="cueDirection" class="cue-arrow" aria-label="音高走向">
+          <span class="arrow-glyph">↗</span>
+          <span class="arrow-label">上行</span>
+        </div>
+
+        <div class="cue-card cue-next">
+          <span class="cue-tag">下一个音</span>
+          <div class="cue-main">
+            <strong id="nextNoteName" class="cue-pitch">D4</strong>
+            <span id="nextNoteDetail" class="cue-detail">re · 来</span>
+          </div>
+          <span id="nextCountdown" class="cue-countdown">1 拍后</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Sheet Music Stand -->
+    <main class="score-stage">
+      <div class="score-sheet">
+        <div class="sheet-header">
+          <div class="sheet-title-block">
+            <div class="sheet-title-row">
+              <h2 id="scoreTitle">两只老虎</h2>
+              <span id="scoreMetaBadges" class="meta-badges"></span>
+            </div>
+            <p id="scoreDesc" class="sheet-desc"></p>
+          </div>
+
+          <div class="display-toolbar" role="group" aria-label="谱面显示选项">
+            <label class="pill-toggle">
+              <input type="checkbox" id="grandStaffToggle">
+              <span>双手大谱表</span>
+            </label>
+            <label class="pill-toggle">
+              <input type="checkbox" id="solfegeToggle" checked>
+              <span>唱名</span>
+            </label>
+            <select id="labelModeSelect" class="mini-select" aria-label="唱名格式">
+              <option value="solfege">do re mi</option>
+              <option value="jianpu">1 2 3 简谱</option>
+            </select>
+            <label class="pill-toggle">
+              <input type="checkbox" id="noteNameToggle">
+              <span>音名</span>
+            </label>
+            <label class="pill-toggle">
+              <input type="checkbox" id="lyricsToggle" checked>
+              <span>歌词</span>
+            </label>
+            <label class="pill-toggle">
+              <input type="checkbox" id="beatMarkersToggle" checked>
+              <span>拍号点</span>
+            </label>
+            <label class="pill-toggle">
+              <input type="checkbox" id="keyboardToggle" checked>
+              <span>参考琴键</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="sheet-legend">
+          <span class="legend-item"><i class="dot dot-current"></i>当前音</span>
+          <span class="legend-item"><i class="dot dot-next"></i>下一个音（预告）</span>
+          <span class="legend-item"><i class="dot dot-checked"></i>已勾选节拍（滴答响）</span>
+          <span class="legend-item"><i class="dot dot-unchecked"></i>未勾选节拍（静音）</span>
+          <span class="legend-tip">提示：点击五线谱上任意音符或拍位可跳转；按 <kbd>空格</kbd> 播放/暂停</span>
+        </div>
+
+        <div id="scoreContainer" class="score-container"></div>
+      </div>
+    </main>
+
+    <!-- Compact Reference Piano Keyboard -->
+    <section id="keyboardPanel" class="keyboard-panel" aria-label="参考钢琴键位">
+      <div class="keyboard-head">
+        <span class="keyboard-title">参考琴键（G3 – G5 · 点击可试听）</span>
+        <span class="keyboard-legend">
+          <span class="kb-tag kb-tag-now">绿色 = 当前音</span>
+          <span class="kb-tag kb-tag-next">橙框 = 下一个音</span>
+        </span>
+      </div>
+      <div id="miniKeyboard" class="mini-keyboard" role="group" aria-label="钢琴键盘"></div>
+    </section>
+  </div>
+
+  <script src="src/scores.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/renderer.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>
