@@ -93,6 +93,7 @@
     const totalBars = def.rightMeasures.length;
     const totalBeats = totalBars * beatsPerBar;
     const playableRight = right.filter((e) => !e.isRest);
+    const playableLeft = left.filter((e) => !e.isRest);
     return {
       ...def,
       beatsPerBar,
@@ -101,7 +102,8 @@
       totalBeats,
       right,
       left,
-      playableRight
+      playableRight,
+      playableLeft
     };
   }
 
@@ -355,6 +357,127 @@
         [['G2', 4]],
         [['C3', 4]]
       ]
+    },
+    {
+      id: 'canon-duet',
+      title: '卡农 · 入门双手版',
+      subtitle: '帕赫贝尔 D 大调卡农（C 大调简化 · 8 小节）',
+      category: '古典双手',
+      difficulty: '初级',
+      key: 'C 大调',
+      timeSignature: [4, 4],
+      defaultBpm: 76,
+      barsPerSystem: 4,
+      description: '经典的 C–G–Am–Em–F–C–F–G 低音进行，前四小节左右手同步二分音符热身，后四小节右手流动四分音符配合左手二拍低音。',
+      rightMeasures: [
+        [['E5', 2], ['D5', 2]],
+        [['C5', 2], ['B4', 2]],
+        [['A4', 2], ['G4', 2]],
+        [['A4', 2], ['B4', 2]],
+        [['C5', 1], ['E5', 1], ['D5', 1], ['B4', 1]],
+        [['C5', 1], ['A4', 1], ['B4', 1], ['G4', 1]],
+        [['A4', 1], ['F4', 1], ['G4', 1], ['E4', 1]],
+        [['A4', 1], ['B4', 1], ['C5', 2]]
+      ],
+      leftMeasures: [
+        [['C3', 2], ['G2', 2]],
+        [['A2', 2], ['E3', 2]],
+        [['F3', 2], ['C3', 2]],
+        [['F3', 2], ['G2', 2]],
+        [['C3', 2], ['G2', 2]],
+        [['A2', 2], ['E3', 2]],
+        [['F3', 2], ['C3', 2]],
+        [['F3', 1], ['G2', 1], ['C3', 2]]
+      ]
+    },
+    {
+      // Piano Playground · always-with-me · chongchong-36bar-v2
+      id: 'always-with-me',
+      title: '与你同在',
+      subtitle: '千与千寻 · Always With Me',
+      category: '动漫与流行',
+      difficulty: '进阶',
+      key: 'F 大调',
+      timeSignature: [3, 4],
+      defaultBpm: 90,
+      barsPerSystem: 4,
+      description: '《千与千寻》片尾曲，双手版共 36 小节。前奏第一拍左手先弹，第二拍右手加入。建议从 60 BPM 练起，熟练后加到 90 BPM。',
+      rightMeasures: [
+        [['R', 1], ['F4', 1], ['A4', 1]],
+        [['R', 1], ['F4', 1], ['A4', 1]],
+        [['R', 1], ['F4', 1], ['A4', 1]],
+        [['F4', 2], ['F4', 0.5], ['G4', 0.5]],
+        [['A4', 0.5], ['F4', 0.5], ['C5', 1], ['A4', 1]],
+        [['G4', 1], ['C5', 1], ['G4', 1]],
+        [['F4', 0.5], ['D4', 0.5], ['A4', 1], ['F4', 1]],
+        [['E4', 2], ['F4', 0.5], ['E4', 0.5]],
+        [['D4', 1], ['E4', 1], ['F4', 0.5], ['G4', 0.5]],
+        [['C4', 1], ['F4', 1], ['G4', 0.5], ['A4', 0.5]],
+        [['Bb4', 1], ['Bb4', 0.5], ['A4', 0.5], ['G4', 0.5], ['F4', 0.5]],
+        [['G4', 2], ['F4', 0.5], ['G4', 0.5]],
+        [['A4', 0.5], ['F4', 0.5], ['C5', 1], ['A4', 1]],
+        [['G4', 1], ['C5', 1], ['G4', 1]],
+        [['F4', 0.5], ['D4', 0.5], ['D4', 1], ['E4', 0.5], ['F4', 0.5]],
+        [['C4', 2], ['C4', 1]],
+        [['D4', 1], ['E4', 1], ['F4', 0.5], ['G4', 0.5]],
+        [['C4', 1], ['F4', 1], ['G4', 0.5], ['A4', 0.5]],
+        [['Bb4', 1], ['Bb4', 0.5], ['A4', 0.5], ['G4', 0.5], ['F4', 0.5]],
+        [['F4', 2], ['A4', 0.5], ['Bb4', 0.5]],
+        [['C5', 1], ['C5', 1], ['C5', 1]],
+        [['C5', 1], ['C5', 0.5], ['D5', 0.5], ['C5', 0.5], ['Bb4', 0.5]],
+        [['A4', 1], ['A4', 1], ['A4', 1]],
+        [['A4', 1], ['A4', 0.5], ['Bb4', 0.5], ['A4', 0.5], ['G4', 0.5]],
+        [['F4', 1], ['F4', 1], ['F4', 0.5], ['E4', 0.5]],
+        [['D4', 1], ['E4', 1], ['F4', 1]],
+        [['G4', 1], ['G4', 0.5], ['A4', 0.5], ['G4', 0.5], ['A4', 0.5]],
+        [['G4', 2], ['A4', 0.5], ['Bb4', 0.5]],
+        [['C5', 1], ['C5', 1], ['C5', 1]],
+        [['C5', 1], ['C5', 0.5], ['D5', 0.5], ['C5', 0.5], ['Bb4', 0.5]],
+        [['A4', 1], ['A4', 1], ['A4', 1]],
+        [['A4', 0.5], ['Bb4', 0.5], ['A4', 0.5], ['G4', 0.5], ['F4', 0.5], ['E4', 0.5]],
+        [['D4', 1], ['E4', 1], ['F4', 0.5], ['G4', 0.5]],
+        [['C4', 1], ['F4', 1], ['G4', 0.5], ['A4', 0.5]],
+        [['G4', 2], ['G4', 0.5], ['F4', 0.5]],
+        [['F4', 3]]
+      ],
+      leftMeasures: [
+        [['F3', 1], ['C4', 1], ['R', 1]],
+        [['F3', 1], ['C4', 1], ['R', 1]],
+        [['F3', 1], ['C4', 1], ['R', 1]],
+        [['F3', 3]],
+        [['F3', 3]],
+        [['E3', 3]],
+        [['D3', 3]],
+        [['C3', 3]],
+        [['D3', 3]],
+        [['E3', 3]],
+        [['D3', 3]],
+        [['C3', 3]],
+        [['F3', 3]],
+        [['E3', 3]],
+        [['D3', 3]],
+        [['E3', 3]],
+        [['D3', 3]],
+        [['E3', 3]],
+        [['C3', 3]],
+        [['F3', 3]],
+        [['F3', 3]],
+        [['E3', 3]],
+        [['D3', 3]],
+        [['C3', 3]],
+        [['D3', 3]],
+        [['F3', 3]],
+        [['G3', 3]],
+        [['C3', 3]],
+        [['F3', 3]],
+        [['E3', 3]],
+        [['D3', 3]],
+        [['C3', 3]],
+        [['D3', 3]],
+        [['E3', 3]],
+        [['C3', 3]],
+        [['F3', 3]]
+      ]
     }
   ];
 
@@ -371,14 +494,26 @@
       song.left.find((e) => e.at <= clampedBeat + 1e-6 && clampedBeat < e.end - 1e-6) || null;
 
     // Next playable right-hand note strictly after currentRight's onset (or after clampedBeat if in a rest)
-    const refBeat = currentRight && !currentRight.isRest ? currentRight.at : clampedBeat - 1e-6;
-    const nextRight = song.playableRight.find((e) => e.at > refBeat + 1e-6) || null;
+    const refBeatRight = currentRight && !currentRight.isRest ? currentRight.at : clampedBeat - 1e-6;
+    const nextRight = song.playableRight.find((e) => e.at > refBeatRight + 1e-6) || null;
+
+    // Next playable left-hand note strictly after currentLeft's onset (or after clampedBeat if in a rest)
+    const refBeatLeft = currentLeft && !currentLeft.isRest ? currentLeft.at : clampedBeat - 1e-6;
+    const nextLeft = song.playableLeft.find((e) => e.at > refBeatLeft + 1e-6) || null;
 
     const currentPlayable = currentRight && !currentRight.isRest ? currentRight : null;
+    const currentLeftPlayable = currentLeft && !currentLeft.isRest ? currentLeft : null;
+
     let direction = null;
     if (currentPlayable && nextRight) {
       const diff = nextRight.info.midi - currentPlayable.info.midi;
       direction = diff > 0 ? 'up' : diff < 0 ? 'down' : 'same';
+    }
+
+    let leftDirection = null;
+    if (currentLeftPlayable && nextLeft) {
+      const diff = nextLeft.info.midi - currentLeftPlayable.info.midi;
+      leftDirection = diff > 0 ? 'up' : diff < 0 ? 'down' : 'same';
     }
 
     const barIndex = Math.min(song.totalBars - 1, Math.floor(clampedBeat / song.beatsPerBar));
@@ -393,9 +528,13 @@
       currentRight,
       currentPlayable,
       currentLeft,
+      currentLeftPlayable,
       nextRight,
+      nextLeft,
       beatsUntilNext: nextRight ? Math.max(0, nextRight.at - clampedBeat) : null,
-      direction
+      beatsUntilNextLeft: nextLeft ? Math.max(0, nextLeft.at - clampedBeat) : null,
+      direction,
+      leftDirection
     };
   }
 

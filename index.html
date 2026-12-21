@@ -1,38 +1,68 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="classic">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f3efe6">
+  <meta id="themeColorMeta" name="theme-color" content="#f3efe6">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta id="appleStatusBarMeta" name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="StavePad">
   <title>StavePad · 五线谱节拍跟谱器</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <script>
+    (function () {
+      try {
+        var t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('stavepad-theme') || 'classic';
+        if (['classic', 'studio', 'nocturne', 'cyber'].indexOf(t) !== -1) {
+          document.documentElement.setAttribute('data-theme', t);
+        }
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Header & Song Switcher -->
+    <!-- Top Header: Brand + Version + Theme Switcher + Song Switcher -->
     <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">𝄞</div>
-        <div class="brand-copy">
-          <h1>StavePad</h1>
-          <p>五线谱节拍跟谱器</p>
+      <div class="brand-cluster">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">𝄞</div>
+          <div class="brand-copy">
+            <div class="brand-title-row">
+              <h1>StavePad</h1>
+              <button id="versionBtn" class="version-pill" type="button" title="查看版本更新记录与离线缓存状态" aria-haspopup="dialog">
+                v1.2.0
+              </button>
+            </div>
+            <p>五线谱节拍跟谱器</p>
+          </div>
+        </div>
+
+        <div class="topbar-utilities">
+          <div id="themePicker" class="segmented theme-picker" role="group" aria-label="界面主题风格">
+            <button type="button" data-theme-pick="classic" aria-pressed="false" title="古典琴房 · 羊皮谱纸">古典</button>
+            <button type="button" data-theme-pick="studio" aria-pressed="false" title="现代极简 · 清爽明亮">极简</button>
+            <button type="button" data-theme-pick="nocturne" aria-pressed="false" title="暗夜夜曲 · 暖暗护眼">夜曲</button>
+            <button type="button" data-theme-pick="cyber" aria-pressed="false" title="赛博霓虹 · 合成器工作站">赛博</button>
+          </div>
+
+          <button id="focusModeBtn" class="btn btn-ghost" type="button" aria-pressed="false" title="专注谱面模式（隐藏辅助区，适合 iPad 谱架）">
+            专注谱面
+          </button>
         </div>
       </div>
 
-      <div class="song-picker-wrap">
-        <label class="sr-only" for="songSelect">选择曲目</label>
-        <select id="songSelect" class="song-select" aria-label="选择曲目"></select>
-        <div id="songChips" class="song-chips" role="tablist" aria-label="快速选曲"></div>
-        <button id="focusModeBtn" class="btn btn-ghost" type="button" aria-pressed="false" title="专注谱面模式（隐藏辅助区，适合 iPad 谱架）">
-          专注谱面
-        </button>
-      </div>
+      <button id="openCatalog" class="catalog-trigger" type="button" aria-haspopup="dialog" aria-controls="catalog">
+        <strong><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="1" y="1" width="5" height="5" rx="1"/><rect x="10" y="1" width="5" height="5" rx="1"/>
+          <rect x="1" y="10" width="5" height="5" rx="1"/><rect x="10" y="10" width="5" height="5" rx="1"/>
+        </svg>曲库</strong>
+        <span id="catalogCurrent"></span>
+        <span>换曲 ›</span>
+      </button>
     </header>
 
     <!-- Main Control Deck: Transport + BPM + Metronome & Beat Checkboxes -->
@@ -99,7 +129,7 @@
       </div>
     </section>
 
-    <!-- Now -> Next Cue Strip -->
+    <!-- Now -> Next Cue Strip (supports both Right & Left hand cues) -->
     <section class="cue-strip" aria-live="polite">
       <div class="cue-position">
         <div class="pos-meta">
@@ -117,6 +147,7 @@
           <div class="cue-main">
             <strong id="nowNoteName" class="cue-pitch">C4</strong>
             <span id="nowNoteDetail" class="cue-detail">do · 哆 · 1 拍</span>
+            <span id="nowLeftDetail" class="cue-hand-sub" hidden>左手：C3 (do)</span>
           </div>
           <span id="nowLyric" class="cue-lyric">「两」</span>
         </div>
@@ -131,6 +162,7 @@
           <div class="cue-main">
             <strong id="nextNoteName" class="cue-pitch">D4</strong>
             <span id="nextNoteDetail" class="cue-detail">re · 来</span>
+            <span id="nextLeftDetail" class="cue-hand-sub" hidden>左手下音：G2 (sol)</span>
           </div>
           <span id="nextCountdown" class="cue-countdown">1 拍后</span>
         </div>
@@ -150,10 +182,11 @@
           </div>
 
           <div class="display-toolbar" role="group" aria-label="谱面显示选项">
-            <label class="pill-toggle">
-              <input type="checkbox" id="grandStaffToggle">
-              <span>双手大谱表</span>
-            </label>
+            <div id="handModePicker" class="segmented hand-mode-picker" role="group" aria-label="声部模式">
+              <button type="button" data-hand-mode="both" aria-pressed="false" title="同时显示高音（右手）与低音（左手）大谱表">双手</button>
+              <button type="button" data-hand-mode="right" aria-pressed="false" title="仅显示右手高音旋律谱">右手</button>
+              <button type="button" data-hand-mode="left" aria-pressed="false" title="仅显示左手低音伴奏谱">左手</button>
+            </div>
             <label class="pill-toggle">
               <input type="checkbox" id="solfegeToggle" checked>
               <span>唱名</span>
@@ -182,30 +215,67 @@
         </div>
 
         <div class="sheet-legend">
-          <span class="legend-item"><i class="dot dot-current"></i>当前音</span>
-          <span class="legend-item"><i class="dot dot-next"></i>下一个音（预告）</span>
-          <span class="legend-item"><i class="dot dot-checked"></i>已勾选节拍（滴答响）</span>
-          <span class="legend-item"><i class="dot dot-unchecked"></i>未勾选节拍（静音）</span>
-          <span class="legend-tip">提示：点击五线谱上任意音符或拍位可跳转；按 <kbd>空格</kbd> 播放/暂停</span>
+          <span class="legend-item"><i class="dot dot-current"></i>右手当前</span>
+          <span class="legend-item"><i class="dot dot-next"></i>右手下一音</span>
+          <span class="legend-item"><i class="dot dot-left-current"></i>左手当前</span>
+          <span class="legend-item"><i class="dot dot-left-next"></i>左手下一音</span>
+          <span class="legend-item"><i class="dot dot-checked"></i>已勾选节拍</span>
+          <span class="legend-item"><i class="dot dot-unchecked"></i>未勾选节拍</span>
+          <span class="legend-tip">点击任意音符/拍位可跳转 · <kbd>空格</kbd> 播放/暂停</span>
         </div>
 
         <div id="scoreContainer" class="score-container"></div>
       </div>
     </main>
 
-    <!-- Compact Reference Piano Keyboard -->
+    <!-- Expanded Reference Piano Keyboard (G2 - G5 covering Left & Right hands) -->
     <section id="keyboardPanel" class="keyboard-panel" aria-label="参考钢琴键位">
       <div class="keyboard-head">
-        <span class="keyboard-title">参考琴键（G3 – G5 · 点击可试听）</span>
+        <span class="keyboard-title">参考琴键（G2 – G5 · 覆盖左右手音域 · 点击可试听）</span>
         <span class="keyboard-legend">
-          <span class="kb-tag kb-tag-now">绿色 = 当前音</span>
-          <span class="kb-tag kb-tag-next">橙框 = 下一个音</span>
+          <span class="kb-tag kb-tag-now">绿 = 右当前</span>
+          <span class="kb-tag kb-tag-next">橙框 = 右下音</span>
+          <span class="kb-tag kb-tag-left">蓝 = 左当前</span>
+          <span class="kb-tag kb-tag-left-next">紫框 = 左下音</span>
         </span>
       </div>
       <div id="miniKeyboard" class="mini-keyboard" role="group" aria-label="钢琴键盘"></div>
     </section>
   </div>
 
+  <!-- Version & Changelog Dialog -->
+  <dialog id="catalog" class="catalog-dialog" aria-labelledby="catalogTitle">
+    <div class="dialog-header">
+      <h2 id="catalogTitle">曲库</h2>
+      <button id="closeCatalog" class="dialog-close" type="button" aria-label="关闭曲库">×</button>
+    </div>
+    <input id="catalogSearch" type="search" placeholder="搜索曲名、英文名或分类" aria-label="搜索全部曲目">
+    <div class="catalog-nav">
+      <button id="catalogBack" type="button" hidden>‹ 返回分类</button>
+      <span id="catalogStatus" role="status"></span>
+    </div>
+    <div id="catalogList"></div>
+  </dialog>
+
+  <dialog id="versionDialog" class="version-dialog" aria-labelledby="versionDialogTitle">
+    <div class="dialog-header">
+      <div>
+        <h2 id="versionDialogTitle">StavePad <span id="dialogVersionNum" class="dialog-ver-badge">v1.2.0</span></h2>
+        <p id="dialogEnvMeta" class="dialog-sub">五线谱节拍跟谱器 · 零构建离线电子谱架</p>
+      </div>
+      <button id="closeVersionBtn" class="dialog-close" type="button" aria-label="关闭">×</button>
+    </div>
+
+    <div class="dialog-status-row">
+      <span id="offlineStatusPill" class="status-pill">在线</span>
+      <span id="pwaModePill" class="status-pill">浏览器模式</span>
+      <button id="refreshCacheBtn" class="btn btn-secondary btn-sm" type="button">检查更新并刷新缓存</button>
+    </div>
+
+    <div id="changelogList" class="changelog-list"></div>
+  </dialog>
+
+  <script src="src/version.js"></script>
   <script src="src/scores.js"></script>
   <script src="src/audio.js"></script>
   <script src="src/renderer.js"></script>

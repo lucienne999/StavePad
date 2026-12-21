@@ -2,12 +2,13 @@
  * StavePad Offline Service Worker
  * Uses relative paths so it works both at domain root and on GitHub Pages subpaths (/StavePad/).
  */
-const CACHE_NAME = 'stavepad-cache-v1';
+const CACHE_NAME = 'stavepad-cache-v1.2.0';
 const CORE_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.webmanifest',
+  './src/version.js',
   './src/scores.js',
   './src/audio.js',
   './src/renderer.js',

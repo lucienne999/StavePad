@@ -16,18 +16,18 @@
   const TREBLE_TOP = 64;
   const BASS_TOP = 204;
 
-  function trebleY(diatonic) {
-    // Bottom line (E4, diatonic = 2) is at TREBLE_TOP + STAFF_HEIGHT
-    return TREBLE_TOP + STAFF_HEIGHT - (diatonic - 2) * STEP_Y;
+  function trebleY(diatonic, top = TREBLE_TOP) {
+    // Bottom line (E4, diatonic = 2) is at top + STAFF_HEIGHT
+    return top + STAFF_HEIGHT - (diatonic - 2) * STEP_Y;
   }
 
-  function bassY(diatonic) {
-    // Bottom line (G2, diatonic = -10) is at BASS_TOP + STAFF_HEIGHT
-    return BASS_TOP + STAFF_HEIGHT - (diatonic + 10) * STEP_Y;
+  function bassY(diatonic, top = BASS_TOP) {
+    // Bottom line (G2, diatonic = -10) is at top + STAFF_HEIGHT
+    return top + STAFF_HEIGHT - (diatonic + 10) * STEP_Y;
   }
 
-  function noteY(hand, diatonic) {
-    return hand === 'right' ? trebleY(diatonic) : bassY(diatonic);
+  function noteY(hand, diatonic, top) {
+    return hand === 'right' ? trebleY(diatonic, top) : bassY(diatonic, top);
   }
 
   function escapeXml(str) {
@@ -94,7 +94,7 @@
   /**
    * Compute eighth-note beam groups within a system for one hand.
    */
-  function computeBeams(positionedNotes, beatsPerBar) {
+  function computeBeams(positionedNotes, beatsPerBar, staffTop) {
     const beamMap = new Map();
     const beams = [];
 
@@ -141,7 +141,7 @@
 
       if (group.length >= 2) {
         const avgY = group.reduce((sum, item) => sum + item.y, 0) / group.length;
-        const midLineY = a.ev.hand === 'right' ? TREBLE_TOP + 20 : BASS_TOP + 20;
+        const midLineY = staffTop + 20;
         const stemDown = avgY <= midLineY;
         const first = group[0];
         const last = group[group.length - 1];
@@ -192,7 +192,14 @@
    * Returns a controller handle with fast 60fps `updatePlayhead(context, options)`!
    */
   function renderScore(containerEl, song, options = {}) {
-    const showGrandStaff = Boolean(options.showGrandStaff && song.left.length > 0);
+    const hasLeft = song.left.length > 0;
+    let handMode = options.handMode || (options.showGrandStaff ? 'both' : 'right');
+    if (!hasLeft && handMode !== 'right') handMode = 'right';
+
+    const showRight = handMode === 'both' || handMode === 'right';
+    const showLeft = hasLeft && (handMode === 'both' || handMode === 'left');
+    const showGrandStaff = showRight && showLeft;
+
     const showLyrics = options.showLyrics !== false;
     const showSolfege = options.showSolfege !== false;
     const showNoteNames = Boolean(options.showNoteNames);
@@ -202,9 +209,18 @@
     const checkedBeats = options.checkedBeats || new Array(song.beatsPerBar).fill(true);
     const onSeekBeat = typeof options.onSeekBeat === 'function' ? options.onSeekBeat : null;
 
+    const rightTop = TREBLE_TOP;
+    const leftTop = showGrandStaff ? BASS_TOP : TREBLE_TOP;
+    const lowestStaffBottom = (showLeft ? leftTop : rightTop) + STAFF_HEIGHT;
+
     const barsPerSys = song.barsPerSystem || 4;
     const totalSystems = Math.ceil(song.totalBars / barsPerSys);
-    const svgHeight = showGrandStaff ? 298 : showLyrics ? 192 : 172;
+    const extraBottom = showGrandStaff
+      ? (showSolfege ? 64 : 44) + (showNoteNames ? 16 : 0)
+      : showLyrics && showRight
+        ? 88
+        : 68;
+    const svgHeight = lowestStaffBottom + extraBottom;
 
     containerEl.innerHTML = '';
 
@@ -265,14 +281,14 @@
           const slot = beatSlotRect(rect.barIndex, bt);
           const absBeat = rect.barIndex * song.beatsPerBar + bt;
           const isChecked = metronomeEnabled && Boolean(checkedBeats[bt]);
-          markup += `<rect class="beat-slot-bg${isChecked ? ' is-beat-checked' : ''}" data-seek-beat="${absBeat}" data-bar="${rect.barIndex}" data-beat-in-bar="${bt}" x="${(slot.x - 6).toFixed(1)}" y="${TREBLE_TOP - 22}" width="${slot.width.toFixed(1)}" height="${(showGrandStaff ? BASS_TOP + STAFF_HEIGHT + 24 : TREBLE_TOP + STAFF_HEIGHT + 24) - (TREBLE_TOP - 22)}" rx="6"/>`;
+          markup += `<rect class="beat-slot-bg${isChecked ? ' is-beat-checked' : ''}" data-seek-beat="${absBeat}" data-bar="${rect.barIndex}" data-beat-in-bar="${bt}" x="${(slot.x - 6).toFixed(1)}" y="${TREBLE_TOP - 22}" width="${slot.width.toFixed(1)}" height="${lowestStaffBottom + 24 - (TREBLE_TOP - 22)}" rx="6"/>`;
         }
       }
       markup += `</g>`;
 
       // Active beat highlight band (updated dynamically)
       const bandTop = TREBLE_TOP - 18;
-      const bandHeight = (showGrandStaff ? BASS_TOP + STAFF_HEIGHT + 18 : TREBLE_TOP + STAFF_HEIGHT + 18) - bandTop;
+      const bandHeight = lowestStaffBottom + 18 - bandTop;
       markup += `<rect class="active-beat-band" x="0" y="${bandTop}" width="40" height="${bandHeight}" rx="6" opacity="0"/>`;
 
       // Staff lines
@@ -285,32 +301,41 @@
         return `<g class="staff-lines">${paths}</g>`;
       };
 
-      markup += drawFiveLines(TREBLE_TOP);
+      if (showRight) markup += drawFiveLines(rightTop);
+      if (showLeft) markup += drawFiveLines(leftTop);
+
       if (showGrandStaff) {
-        markup += drawFiveLines(BASS_TOP);
         // Grand staff left connector + brace
-        markup += `<line class="staff-barline" x1="${LEFT_X}" y1="${TREBLE_TOP}" x2="${LEFT_X}" y2="${BASS_TOP + STAFF_HEIGHT}" stroke-width="2"/>`;
-        const midY = (TREBLE_TOP + BASS_TOP + STAFF_HEIGHT) / 2;
-        markup += `<path class="staff-brace" d="M${LEFT_X - 3} ${TREBLE_TOP} C${LEFT_X - 16} ${TREBLE_TOP + 22}, ${LEFT_X - 6} ${midY - 12}, ${LEFT_X - 15} ${midY} C${LEFT_X - 6} ${midY + 12}, ${LEFT_X - 16} ${BASS_TOP + STAFF_HEIGHT - 22}, ${LEFT_X - 3} ${BASS_TOP + STAFF_HEIGHT}" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>`;
+        markup += `<line class="staff-barline" x1="${LEFT_X}" y1="${rightTop}" x2="${LEFT_X}" y2="${leftTop + STAFF_HEIGHT}" stroke-width="2"/>`;
+        const midY = (rightTop + leftTop + STAFF_HEIGHT) / 2;
+        markup += `<path class="staff-brace" d="M${LEFT_X - 3} ${rightTop} C${LEFT_X - 16} ${rightTop + 22}, ${LEFT_X - 6} ${midY - 12}, ${LEFT_X - 15} ${midY} C${LEFT_X - 6} ${midY + 12}, ${LEFT_X - 16} ${leftTop + STAFF_HEIGHT - 22}, ${LEFT_X - 3} ${leftTop + STAFF_HEIGHT}" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>`;
       } else {
         markup += `<line class="staff-barline" x1="${LEFT_X}" y1="${TREBLE_TOP}" x2="${LEFT_X}" y2="${TREBLE_TOP + STAFF_HEIGHT}" stroke-width="1.6"/>`;
       }
 
-      // Clefs & Time Signature
-      markup += trebleClefSvg(LEFT_X + 20, TREBLE_TOP);
-      if (showGrandStaff) {
-        markup += bassClefSvg(LEFT_X + 18, BASS_TOP);
+      // Clefs & Time Signature & subtle hand markers
+      if (showRight) {
+        markup += trebleClefSvg(LEFT_X + 20, rightTop);
+        if (sys === 0) {
+          markup += timeSignatureSvg(LEFT_X + 58, rightTop, song.beatsPerBar, song.beatUnit);
+          if (showGrandStaff) {
+            markup += `<text class="hand-clef-tag hand-tag-right" x="${LEFT_X + 2}" y="${rightTop - 22}">右手</text>`;
+          }
+        }
       }
-      if (sys === 0) {
-        markup += timeSignatureSvg(LEFT_X + 58, TREBLE_TOP, song.beatsPerBar, song.beatUnit);
-        if (showGrandStaff) {
-          markup += timeSignatureSvg(LEFT_X + 58, BASS_TOP, song.beatsPerBar, song.beatUnit);
+      if (showLeft) {
+        markup += bassClefSvg(LEFT_X + 18, leftTop);
+        if (sys === 0) {
+          markup += timeSignatureSvg(LEFT_X + 58, leftTop, song.beatsPerBar, song.beatUnit);
+          if (showGrandStaff) {
+            markup += `<text class="hand-clef-tag hand-tag-left" x="${LEFT_X + 2}" y="${leftTop - 12}">左手</text>`;
+          }
         }
       }
 
       // Barlines & Measure numbers & Beat markers
       const barTop = TREBLE_TOP;
-      const barBottom = showGrandStaff ? BASS_TOP + STAFF_HEIGHT : TREBLE_TOP + STAFF_HEIGHT;
+      const barBottom = lowestStaffBottom;
 
       for (let b = 0; b < barCount; b++) {
         const rect = barRects[b];
@@ -348,21 +373,21 @@
         const events = (hand === 'right' ? song.right : song.left).filter(
           (e) => e.bar >= startBar && e.bar < endBar
         );
-        const top = hand === 'right' ? TREBLE_TOP : BASS_TOP;
+        const top = hand === 'right' ? rightTop : leftTop;
         const bottom = top + STAFF_HEIGHT;
 
         const positioned = events.map((ev) => ({
           ev,
           x: beatToX(ev.at),
-          y: ev.isRest ? top + 20 : noteY(hand, ev.info.diatonic)
+          y: ev.isRest ? top + 20 : noteY(hand, ev.info.diatonic, top)
         }));
         const maxNoteY = positioned.reduce(
           (max, item) => (item.ev.isRest ? max : Math.max(max, item.y)),
           bottom + 10
         );
-        const rightAnnotationStartY = Math.max(bottom + 36, maxNoteY + 20);
+        const annotationStartY = Math.max(bottom + 34, maxNoteY + 19);
 
-        const { beamMap, beams } = computeBeams(positioned, song.beatsPerBar);
+        const { beamMap, beams } = computeBeams(positioned, song.beatsPerBar, top);
         let handSvg = `<g class="staff-hand staff-hand-${hand}">`;
 
         // Draw beams first
@@ -373,6 +398,7 @@
           handSvg += `<polygon class="note-beam" points="${bm.x1.toFixed(1)},${bm.y1.toFixed(1)} ${bm.x2.toFixed(1)},${bm.y2.toFixed(1)} ${bm.x2.toFixed(1)},${y2b.toFixed(1)} ${bm.x1.toFixed(1)},${y1b.toFixed(1)}"/>`;
         }
 
+        const accidentals = new Set();
         // Draw each note or rest
         for (const { ev, x, y } of positioned) {
           if (ev.isRest) {
@@ -387,19 +413,17 @@
           const isEighth = ev.beats === 0.5;
           const stemDown = bm ? bm.stemDown : !isWhole && y <= top + 20;
 
-          handSvg += `<g class="note-group" data-note-id="${ev.id}" data-hand="${hand}" data-seek-beat="${ev.at}">`;
+          handSvg += `<g class="note-group hand-${hand}" data-note-id="${ev.id}" data-hand="${hand}" data-seek-beat="${ev.at}">`;
 
           // Halo ring for active / next cue (hidden by CSS unless .is-current or .is-next)
           handSvg += `<circle class="note-halo" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="15"/>`;
 
-          // "下一个" badge (visible only when .is-next on right hand)
-          if (hand === 'right') {
-            const badgeY = Math.min(top - 6, y - 16);
-            handSvg += `<g class="next-badge" transform="translate(${x.toFixed(1)}, ${badgeY.toFixed(1)})">
-              <rect x="-18" y="-11" width="36" height="15" rx="7.5"/>
-              <text y="-0.5" text-anchor="middle">下一音</text>
-            </g>`;
-          }
+          // "下一音" badge (visible only when .is-next, supported on both treble and bass!)
+          const badgeY = Math.min(top - 6, y - 16);
+          handSvg += `<g class="next-badge" transform="translate(${x.toFixed(1)}, ${badgeY.toFixed(1)})">
+            <rect x="-18" y="-11" width="36" height="15" rx="7.5"/>
+            <text y="-0.5" text-anchor="middle">下一音</text>
+          </g>`;
 
           // Ledger lines
           for (let ly = bottom + LINE_GAP; ly <= y + 0.5; ly += LINE_GAP) {
@@ -410,7 +434,9 @@
           }
 
           // Accidental
-          if (ev.info.accidental) {
+          const accidentalKey = ev.bar + ':' + ev.pitch;
+          if (ev.info.accidental && !accidentals.has(accidentalKey)) {
+            accidentals.add(accidentalKey);
             handSvg += accidentalSvg(x, y, ev.info.accidental);
           }
 
@@ -448,22 +474,18 @@
           }
 
           // Annotations (solfege / jianpu / pitch name / lyric)
-          if (hand === 'right') {
-            let labelY = rightAnnotationStartY;
-            if (showSolfege) {
-              const text = labelMode === 'jianpu' ? ev.info.jianpu : ev.info.solfegeLatin;
-              handSvg += `<text class="note-solfege" x="${x.toFixed(1)}" y="${labelY}" text-anchor="middle">${escapeXml(text)}</text>`;
-              labelY += 15;
-            }
-            if (showNoteNames) {
-              handSvg += `<text class="note-pitch-name" x="${x.toFixed(1)}" y="${labelY}" text-anchor="middle">${escapeXml(ev.info.label)}</text>`;
-              labelY += 14;
-            }
-            if (showLyrics && ev.lyric) {
-              handSvg += `<text class="note-lyric" x="${x.toFixed(1)}" y="${labelY + 2}" text-anchor="middle">${escapeXml(ev.lyric)}</text>`;
-            }
-          } else if (showNoteNames) {
-            handSvg += `<text class="note-pitch-name" x="${x.toFixed(1)}" y="${bottom + 26}" text-anchor="middle">${escapeXml(ev.info.label)}</text>`;
+          let labelY = annotationStartY;
+          if (showSolfege) {
+            const text = labelMode === 'jianpu' ? ev.info.jianpu : ev.info.solfegeLatin;
+            handSvg += `<text class="note-solfege" x="${x.toFixed(1)}" y="${labelY}" text-anchor="middle">${escapeXml(text)}</text>`;
+            labelY += 15;
+          }
+          if (showNoteNames) {
+            handSvg += `<text class="note-pitch-name" x="${x.toFixed(1)}" y="${labelY}" text-anchor="middle">${escapeXml(ev.info.label)}</text>`;
+            labelY += 14;
+          }
+          if (hand === 'right' && showLyrics && ev.lyric) {
+            handSvg += `<text class="note-lyric" x="${x.toFixed(1)}" y="${labelY + 2}" text-anchor="middle">${escapeXml(ev.lyric)}</text>`;
           }
 
           handSvg += `</g>`;
@@ -473,14 +495,12 @@
         return handSvg;
       };
 
-      markup += renderHand('right');
-      if (showGrandStaff) {
-        markup += renderHand('left');
-      }
+      if (showRight) markup += renderHand('right');
+      if (showLeft) markup += renderHand('left');
 
       // Playhead cursor line (sweeps smoothly across the system)
       const cursorTop = TREBLE_TOP - 16;
-      const cursorBottom = (showGrandStaff ? BASS_TOP + STAFF_HEIGHT : TREBLE_TOP + STAFF_HEIGHT) + 22;
+      const cursorBottom = lowestStaffBottom + 22;
       markup += `<g class="playhead-group" opacity="0">
         <line class="playhead-line" x1="0" y1="${cursorTop}" x2="0" y2="${cursorBottom}"/>
         <polygon class="playhead-cap" points="-5,${cursorTop - 2} 5,${cursorTop - 2} 0,${cursorTop + 6}"/>
@@ -545,6 +565,7 @@
     let lastCurrentRightId = null;
     let lastCurrentLeftId = null;
     let lastNextRightId = null;
+    let lastNextLeftId = null;
     let lastActiveAbsBeat = -1;
 
     function updateMetronomeVisuals(enabled, beatChecks) {
@@ -560,7 +581,7 @@
     }
 
     function updatePlayhead(context, opts = {}) {
-      const { beat, barIndex, beatNumber, currentRight, currentLeft, nextRight } = context;
+      const { beat, barIndex, beatNumber, currentRight, currentLeft, nextRight, nextLeft } = context;
       const isPlaying = Boolean(opts.isPlaying);
       const autoScroll = Boolean(opts.autoScroll);
       const absBeatFloor = barIndex * song.beatsPerBar + (beatNumber - 1);
@@ -603,10 +624,11 @@
         lastActiveAbsBeat = absBeatFloor;
       }
 
-      // Update current / next note classes cleanly
-      const nextRightId = nextRight ? nextRight.id : null;
-      const curRightId = currentRight && !currentRight.isRest ? currentRight.id : null;
-      const curLeftId = currentLeft && !currentLeft.isRest ? currentLeft.id : null;
+      // Update current / next note classes cleanly (both treble & bass!)
+      const nextRightId = showRight && nextRight ? nextRight.id : null;
+      const nextLeftId = showLeft && nextLeft ? nextLeft.id : null;
+      const curRightId = showRight && currentRight && !currentRight.isRest ? currentRight.id : null;
+      const curLeftId = showLeft && currentLeft && !currentLeft.isRest ? currentLeft.id : null;
 
       if (curRightId !== lastCurrentRightId) {
         if (lastCurrentRightId && noteDomById.has(lastCurrentRightId)) {
@@ -638,14 +660,27 @@
         lastNextRightId = nextRightId;
       }
 
+      if (nextLeftId !== lastNextLeftId) {
+        if (lastNextLeftId && noteDomById.has(lastNextLeftId)) {
+          noteDomById.get(lastNextLeftId).classList.remove('is-next');
+        }
+        if (nextLeftId && noteDomById.has(nextLeftId)) {
+          noteDomById.get(nextLeftId).classList.add('is-next');
+        }
+        lastNextLeftId = nextLeftId;
+      }
+
       // Subtle dim on already-passed notes during playback
+      const activeEvents = [];
+      if (showRight) activeEvents.push(...song.right);
+      if (showLeft) activeEvents.push(...song.left);
       if (isPlaying) {
-        for (const ev of song.right) {
+        for (const ev of activeEvents) {
           const el = noteDomById.get(ev.id);
           if (el) el.classList.toggle('is-past', ev.end <= beat - 0.01);
         }
       } else {
-        for (const ev of song.right) {
+        for (const ev of activeEvents) {
           const el = noteDomById.get(ev.id);
           if (el) el.classList.remove('is-past');
         }

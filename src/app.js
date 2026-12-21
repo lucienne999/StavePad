@@ -1,5 +1,5 @@
 /**
- * StavePad — Interactive Beat-Synced Sheet Music Controller
+ * StavePad — Interactive Beat-Synced Two-Hand Sheet Music Controller
  */
 (function (global) {
   'use strict';
@@ -9,10 +9,35 @@
 
   const $ = (id) => document.getElementById(id);
 
+  const THEME_META = {
+    classic: { color: '#f3efe6', statusBar: 'default' },
+    studio: { color: '#eef2f7', statusBar: 'default' },
+    nocturne: { color: '#12100e', statusBar: 'black-translucent' },
+    cyber: { color: '#070912', statusBar: 'black-translucent' }
+  };
+
+  function safeStorageGet(key) {
+    try {
+      return global.localStorage.getItem(key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function safeStorageSet(key, val) {
+    try {
+      global.localStorage.setItem(key, val);
+    } catch (_) {
+      // ignore private mode storage errors
+    }
+  }
+
   // Application state
   const state = {
     song: SONGS[0],
     bpm: SONGS[0].defaultBpm,
+    theme: 'classic',
+    handMode: 'both', // 'both' | 'right' | 'left'
     isPlaying: false,
     isCountingIn: false,
     countInBeat: 0,
@@ -22,7 +47,6 @@
     pianoSoundEnabled: false,
     countInEnabled: false,
     loopEnabled: false,
-    showGrandStaff: false,
     showSolfege: true,
     labelMode: 'solfege',
     showNoteNames: false,
@@ -43,20 +67,55 @@
   let beatCardEls = [];
   let keyElsByMidi = new Map();
 
-  // ---------------- Mini Reference Keyboard (G3 to G5) ----------------
+  // ---------------- Theme System ----------------
+  function applyTheme(themeName, persist = true) {
+    const valid = THEME_META[themeName] ? themeName : 'classic';
+    state.theme = valid;
+    document.documentElement.setAttribute('data-theme', valid);
+
+    const metaColor = $('themeColorMeta');
+    if (metaColor) metaColor.setAttribute('content', THEME_META[valid].color);
+    const appleBar = $('appleStatusBarMeta');
+    if (appleBar) appleBar.setAttribute('content', THEME_META[valid].statusBar);
+
+    document.querySelectorAll('#themePicker button[data-theme-pick]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.themePick === valid));
+    });
+
+    if (persist) {
+      safeStorageSet('stavepad-theme', valid);
+    }
+  }
+
+  // ---------------- Hand Mode System ----------------
+  function applyHandMode(mode, persist = true) {
+    const valid = ['both', 'right', 'left'].includes(mode) ? mode : 'both';
+    state.handMode = valid;
+    document.querySelectorAll('#handModePicker button[data-hand-mode]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.handMode === valid));
+    });
+    if (persist) {
+      safeStorageSet('stavepad-hand-mode', valid);
+    }
+    renderCurrentScore();
+  }
+
+  // ---------------- Reference Keyboard (G2 to G5, 3 Octaves) ----------------
   function buildMiniKeyboard() {
     const container = $('miniKeyboard');
     container.innerHTML = '';
     keyElsByMidi = new Map();
 
-    // MIDI 55 (G3) through MIDI 79 (G5)
+    // 22 white keys: G2..G5 covers both bass clef accompaniment and treble melody
     const whitePitches = [
-      'G3', 'A3', 'B3',
+      'G2', 'A2', 'B2',
+      'C3', 'D3', 'E3', 'F3', 'G3', 'A3', 'B3',
       'C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4',
       'C5', 'D5', 'E5', 'F5', 'G5'
     ];
     const blackAfter = {
-      G3: 'G#3', A3: 'A#3',
+      G2: 'G#2', A2: 'A#2',
+      C3: 'C#3', D3: 'D#3', F3: 'F#3', G3: 'G#3', A3: 'A#3',
       C4: 'C#4', D4: 'D#4', F4: 'F#4', G4: 'G#4', A4: 'A#4',
       C5: 'C#5', D5: 'D#5', F5: 'F#5'
     };
@@ -71,8 +130,10 @@
       btn.dataset.midi = String(info.midi);
       btn.title = `${pitch} (${info.solfegeLatin} / ${info.solfegeCn})`;
       btn.innerHTML =
-        `<span class="key-badge key-badge-now">当前</span>` +
-        `<span class="key-badge key-badge-next">下</span>` +
+        `<span class="key-badge key-badge-rnow">右</span>` +
+        `<span class="key-badge key-badge-rnext">右下</span>` +
+        `<span class="key-badge key-badge-lnow">左</span>` +
+        `<span class="key-badge key-badge-lnext">左下</span>` +
         `<span class="key-label">${pitch}</span>` +
         `<span class="key-sub">${info.solfegeLatin}</span>`;
       btn.addEventListener('pointerdown', (e) => {
@@ -90,8 +151,8 @@
         bBtn.className = 'piano-key black';
         bBtn.dataset.midi = String(bInfo.midi);
         bBtn.title = blackAfter[pitch];
-        const leftPct = ((idx + 0.72) / totalWhites) * 100;
-        const widthPct = (0.54 / totalWhites) * 100;
+        const leftPct = ((idx + 0.71) / totalWhites) * 100;
+        const widthPct = (0.56 / totalWhites) * 100;
         bBtn.style.left = leftPct + '%';
         bBtn.style.width = widthPct + '%';
         bBtn.addEventListener('pointerdown', (e) => {
@@ -108,40 +169,111 @@
 
   function updateMiniKeyboard(context) {
     for (const el of keyElsByMidi.values()) {
-      el.classList.remove('is-current', 'is-next');
+      el.classList.remove('is-right-current', 'is-right-next', 'is-left-current', 'is-left-next');
     }
-    if (context.currentPlayable && keyElsByMidi.has(context.currentPlayable.info.midi)) {
-      keyElsByMidi.get(context.currentPlayable.info.midi).classList.add('is-current');
+
+    const showRight = state.handMode === 'both' || state.handMode === 'right';
+    const showLeft = state.handMode === 'both' || state.handMode === 'left';
+
+    if (showRight) {
+      if (context.currentPlayable && keyElsByMidi.has(context.currentPlayable.info.midi)) {
+        keyElsByMidi.get(context.currentPlayable.info.midi).classList.add('is-right-current');
+      }
+      if (context.nextRight && keyElsByMidi.has(context.nextRight.info.midi)) {
+        keyElsByMidi.get(context.nextRight.info.midi).classList.add('is-right-next');
+      }
     }
-    if (context.nextRight && keyElsByMidi.has(context.nextRight.info.midi)) {
-      keyElsByMidi.get(context.nextRight.info.midi).classList.add('is-next');
+
+    if (showLeft) {
+      if (context.currentLeftPlayable && keyElsByMidi.has(context.currentLeftPlayable.info.midi)) {
+        keyElsByMidi.get(context.currentLeftPlayable.info.midi).classList.add('is-left-current');
+      }
+      if (context.nextLeft && keyElsByMidi.has(context.nextLeft.info.midi)) {
+        keyElsByMidi.get(context.nextLeft.info.midi).classList.add('is-left-next');
+      }
     }
   }
 
   // ---------------- Song Selector ----------------
   function initSongSelector() {
-    const select = $('songSelect');
-    const chips = $('songChips');
-    select.innerHTML = '';
-    chips.innerHTML = '';
-
+    const dialog = $('catalog');
+    const search = $('catalogSearch');
+    const back = $('catalogBack');
+    const list = $('catalogList');
+    const groups = new Map();
     for (const song of SONGS) {
-      const opt = document.createElement('option');
-      opt.value = song.id;
-      opt.textContent = `${song.title}（${song.beatsPerBar}/${song.beatUnit} · ${song.totalBars} 小节）`;
-      select.appendChild(opt);
+      if (!groups.has(song.category)) groups.set(song.category, []);
+      groups.get(song.category).push(song);
+    }
+    groups.set('全部曲目', SONGS);
+    let category = '';
 
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'song-chip';
-      chip.dataset.songId = song.id;
-      chip.setAttribute('role', 'tab');
-      chip.textContent = song.title === 'We Wish You a Merry Christmas' ? 'Merry Christmas' : song.title;
-      chip.addEventListener('click', () => loadSong(song.id));
-      chips.appendChild(chip);
+    function card(title, detail, badge, onSelect) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'catalog-card';
+      const name = document.createElement('strong');
+      const meta = document.createElement('small');
+      const tag = document.createElement('span');
+      name.textContent = title;
+      meta.textContent = detail;
+      tag.textContent = badge;
+      button.append(name, meta, tag);
+      button.addEventListener('click', onSelect);
+      list.append(button);
+      return button;
     }
 
-    select.addEventListener('change', () => loadSong(select.value));
+    function renderCatalog() {
+      const query = search.value.trim().toLowerCase();
+      list.replaceChildren();
+      list.scrollTop = 0;
+      back.hidden = !category && !query;
+      if (back.hidden) {
+        $('catalogStatus').textContent = `按分类选曲 · 共 ${SONGS.length} 首`;
+        for (const [name, songs] of groups) {
+          const preview = songs.slice(0, 2).map(song => song.title).join('、');
+          card(name, preview, `${songs.length} 首 ›`, () => {
+            category = name;
+            renderCatalog();
+            back.focus();
+          });
+        }
+        return;
+      }
+      const songs = query ? SONGS.filter(song =>
+        [song.title, song.subtitle, song.category].some(value => value.toLowerCase().includes(query))
+      ) : groups.get(category);
+      $('catalogStatus').textContent = `${query ? '搜索结果' : category} · ${songs.length} 首`;
+      if (!songs.length) list.textContent = '没有找到曲目，请换个关键词试试。';
+      for (const song of songs) {
+        const current = song.id === state.song.id;
+        const detail = `${song.difficulty} · ${song.beatsPerBar}/${song.beatUnit} · ${song.totalBars} 小节 · ${song.defaultBpm} BPM`;
+        const button = card(song.title, detail, current ? '当前' : '›', () => {
+          dialog.close();
+          if (!current) loadSong(song.id);
+        });
+        if (current) button.setAttribute('aria-current', 'true');
+      }
+    }
+
+    function showCategories() {
+      category = '';
+      search.value = '';
+      renderCatalog();
+    }
+
+    $('openCatalog').addEventListener('click', () => {
+      showCategories();
+      dialog.showModal();
+    });
+    $('closeCatalog').addEventListener('click', () => dialog.close());
+    back.addEventListener('click', () => {
+      const index = [...groups.keys()].indexOf(category);
+      showCategories();
+      (list.children[index] || search).focus();
+    });
+    search.addEventListener('input', renderCatalog);
   }
 
   // ---------------- Metronome & Per-Beat Checkboxes ----------------
@@ -186,14 +318,13 @@
 
       input.addEventListener('change', () => {
         state.checkedBeats[i] = input.checked;
-        // If the user checks a beat while master metronome is off, turn master on for convenience
         if (input.checked && !state.metronomeEnabled) {
           state.metronomeEnabled = true;
           $('metronomeToggle').checked = true;
         }
         syncMetronomeUI();
-        // Give crisp audio feedback for the clicked beat
         if (input.checked && !state.isPlaying) {
+          audio.unlock();
           audio.playMetronomeClick(i === 0 ? 'accent' : 'regular');
         }
       });
@@ -239,16 +370,19 @@
   // ---------------- Score Rendering & HUD Sync ----------------
   function renderCurrentScore() {
     const song = state.song;
+    const modeLabel =
+      state.handMode === 'both' ? '双手大谱表' : state.handMode === 'left' ? '左手低音' : '右手旋律';
+
     $('scoreTitle').textContent = song.title;
     $('scoreDesc').textContent = song.description;
     $('scoreMetaBadges').innerHTML =
       `<span class="meta-badge">${song.key}</span>` +
       `<span class="meta-badge">${song.beatsPerBar}/${song.beatUnit} 拍</span>` +
       `<span class="meta-badge">共 ${song.totalBars} 小节</span>` +
-      `<span class="meta-badge">${song.difficulty}</span>`;
+      `<span class="meta-badge">${modeLabel}</span>`;
 
     scoreHandle = renderer.renderScore($('scoreContainer'), song, {
-      showGrandStaff: state.showGrandStaff,
+      handMode: state.handMode,
       showLyrics: state.showLyrics,
       showSolfege: state.showSolfege,
       labelMode: state.labelMode,
@@ -284,27 +418,35 @@
       });
     }
 
-    // Position & progress bar
     const pct = Math.min(100, Math.max(0, (state.currentBeat / song.totalBeats) * 100));
     $('positionText').textContent = `第 ${context.barIndex + 1} / ${song.totalBars} 小节 · 第 ${context.beatNumber} 拍`;
     $('progressFill').style.width = pct.toFixed(1) + '%';
 
-    // Highlight current beat checkbox card
     if (state.isCountingIn) {
       highlightActiveBeatCard(Math.floor(state.countInBeat) % song.beatsPerBar);
     } else {
       highlightActiveBeatCard(context.beatNumber - 1);
     }
 
+    const isLeftOnly = state.handMode === 'left';
+    const isBoth = state.handMode === 'both';
+
+    const primaryNow = isLeftOnly ? context.currentLeftPlayable : context.currentPlayable;
+    const primaryRaw = isLeftOnly ? context.currentLeft : context.currentRight;
+    const primaryNext = isLeftOnly ? context.nextLeft : context.nextRight;
+    const primaryBeatsLeft = isLeftOnly ? context.beatsUntilNextLeft : context.beatsUntilNext;
+    const primaryDir = isLeftOnly ? context.leftDirection : context.direction;
+
     // Now card
-    if (context.currentPlayable) {
-      const info = context.currentPlayable.info;
-      $('nowNoteName').textContent = info.label;
-      $('nowNoteDetail').textContent = `${info.solfegeLatin} · ${info.solfegeCn} · ${context.currentPlayable.beats} 拍`;
-      $('nowLyric').textContent = context.currentPlayable.lyric ? `「${context.currentPlayable.lyric}」` : '';
-    } else if (context.currentRight && context.currentRight.isRest) {
+    if (primaryNow) {
+      const info = primaryNow.info;
+      const prefix = isBoth ? '右 ' : isLeftOnly ? '左 ' : '';
+      $('nowNoteName').textContent = prefix + info.label;
+      $('nowNoteDetail').textContent = `${info.solfegeLatin} · ${info.solfegeCn} · ${primaryNow.beats} 拍`;
+      $('nowLyric').textContent = !isLeftOnly && primaryNow.lyric ? `「${primaryNow.lyric}」` : '';
+    } else if (primaryRaw && primaryRaw.isRest) {
       $('nowNoteName').textContent = '休止';
-      $('nowNoteDetail').textContent = `空拍 · ${context.currentRight.beats} 拍`;
+      $('nowNoteDetail').textContent = `空拍 · ${primaryRaw.beats} 拍`;
       $('nowLyric').textContent = '准备进入';
     } else {
       $('nowNoteName').textContent = '已结束';
@@ -312,25 +454,49 @@
       $('nowLyric').textContent = '';
     }
 
+    // Left-hand secondary line in Both mode
+    const nowLeftEl = $('nowLeftDetail');
+    const nextLeftEl = $('nextLeftDetail');
+    if (isBoth) {
+      nowLeftEl.hidden = false;
+      nextLeftEl.hidden = false;
+      if (context.currentLeftPlayable) {
+        const lInfo = context.currentLeftPlayable.info;
+        nowLeftEl.textContent = `左 ${lInfo.label} · ${lInfo.solfegeLatin} (${context.currentLeftPlayable.beats} 拍)`;
+      } else {
+        nowLeftEl.textContent = '左 休止';
+      }
+      if (context.nextLeft) {
+        const nlInfo = context.nextLeft.info;
+        nextLeftEl.textContent = `左下 ${nlInfo.label} (${nlInfo.solfegeLatin}) · ${formatBeatsRemaining(context.beatsUntilNextLeft)}`;
+      } else {
+        nextLeftEl.textContent = '左手：终曲';
+      }
+    } else {
+      nowLeftEl.hidden = true;
+      nextLeftEl.hidden = true;
+    }
+
     // Direction arrow
     const dirEl = $('cueDirection');
-    if (context.direction === 'up') {
+    if (primaryDir === 'up') {
       dirEl.innerHTML = '<span class="arrow-glyph">↗</span><span class="arrow-label">上行</span>';
-    } else if (context.direction === 'down') {
+    } else if (primaryDir === 'down') {
       dirEl.innerHTML = '<span class="arrow-glyph">↘</span><span class="arrow-label">下行</span>';
-    } else if (context.direction === 'same') {
+    } else if (primaryDir === 'same') {
       dirEl.innerHTML = '<span class="arrow-glyph">→</span><span class="arrow-label">同音</span>';
     } else {
       dirEl.innerHTML = '<span class="arrow-glyph">→</span><span class="arrow-label">预告</span>';
     }
 
     // Next card
-    if (context.nextRight) {
-      const nInfo = context.nextRight.info;
-      $('nextNoteName').textContent = nInfo.label;
-      const lyricPart = context.nextRight.lyric ? ` ·「${context.nextRight.lyric}」` : '';
+    if (primaryNext) {
+      const nInfo = primaryNext.info;
+      const prefix = isBoth ? '右 ' : isLeftOnly ? '左 ' : '';
+      $('nextNoteName').textContent = prefix + nInfo.label;
+      const lyricPart = !isLeftOnly && primaryNext.lyric ? ` ·「${primaryNext.lyric}」` : '';
       $('nextNoteDetail').textContent = `${nInfo.solfegeLatin} (${nInfo.solfegeCn})${lyricPart}`;
-      $('nextCountdown').textContent = formatBeatsRemaining(context.beatsUntilNext);
+      $('nextCountdown').textContent = formatBeatsRemaining(primaryBeatsLeft);
     } else {
       $('nextNoteName').textContent = '终曲';
       $('nextNoteDetail').textContent = '已是最后一个音';
@@ -343,7 +509,6 @@
   // ---------------- Playback & Beat Scheduler ----------------
   function resetTriggerPointersForBeat(beat) {
     lastTriggeredMetronomeBeat = Math.floor(beat) - 1;
-    // Mark notes strictly before `beat` as already triggered
     lastTriggeredRightIdx = -1;
     for (let i = 0; i < state.song.right.length; i++) {
       if (state.song.right[i].at < beat - 1e-4) lastTriggeredRightIdx = i;
@@ -358,7 +523,6 @@
     const song = state.song;
     const secPerBeat = 60 / state.bpm;
 
-    // 1. Metronome beat ticks
     const currentWholeBeat = Math.floor(beat + 1e-6);
     if (currentWholeBeat > lastTriggeredMetronomeBeat && currentWholeBeat < song.totalBeats) {
       const beatInBar = currentWholeBeat % song.beatsPerBar;
@@ -368,26 +532,32 @@
       lastTriggeredMetronomeBeat = currentWholeBeat;
     }
 
-    // 2. Piano melody & accompaniment notes
     if (state.pianoSoundEnabled) {
-      for (let i = lastTriggeredRightIdx + 1; i < song.right.length; i++) {
-        const ev = song.right[i];
-        if (ev.at <= beat + 1e-4) {
-          if (!ev.isRest) {
-            audio.playNote(ev.info.midi, ev.beats * secPerBeat * 0.92, { volume: 0.9 });
+      const playRight = state.handMode === 'both' || state.handMode === 'right';
+      const playLeft = state.handMode === 'both' || state.handMode === 'left';
+
+      if (playRight) {
+        for (let i = lastTriggeredRightIdx + 1; i < song.right.length; i++) {
+          const ev = song.right[i];
+          if (ev.at <= beat + 1e-4) {
+            if (!ev.isRest) {
+              audio.playNote(ev.info.midi, ev.beats * secPerBeat * 0.92, { volume: 0.9 });
+            }
+            lastTriggeredRightIdx = i;
+          } else {
+            break;
           }
-          lastTriggeredRightIdx = i;
-        } else {
-          break;
         }
       }
 
-      if (state.showGrandStaff) {
+      if (playLeft) {
         for (let i = lastTriggeredLeftIdx + 1; i < song.left.length; i++) {
           const ev = song.left[i];
           if (ev.at <= beat + 1e-4) {
             if (!ev.isRest) {
-              audio.playNote(ev.info.midi, ev.beats * secPerBeat * 0.9, { volume: 0.55 });
+              audio.playNote(ev.info.midi, ev.beats * secPerBeat * 0.9, {
+                volume: state.handMode === 'left' ? 0.85 : 0.55
+              });
             }
             lastTriggeredLeftIdx = i;
           } else {
@@ -466,7 +636,7 @@
         wakeLockSentinel = null;
       });
     } catch (_) {
-      // Ignore unsupported / low-battery wake lock rejections
+      // ignore unsupported wake lock
     }
   }
 
@@ -528,11 +698,8 @@
   }
 
   function togglePlayPause() {
-    if (state.isPlaying) {
-      pausePlayback();
-    } else {
-      startPlayback();
-    }
+    if (state.isPlaying) pausePlayback();
+    else startPlayback();
   }
 
   function resetPlayback() {
@@ -554,8 +721,11 @@
       triggerEventsUpToBeat(clamped);
     } else if (opts.previewNote && state.pianoSoundEnabled) {
       const ctx = getNoteContextAtBeat(state.song, clamped);
-      if (ctx.currentPlayable) {
+      if ((state.handMode === 'both' || state.handMode === 'right') && ctx.currentPlayable) {
         audio.playNote(ctx.currentPlayable.info.midi, 0.55);
+      }
+      if ((state.handMode === 'both' || state.handMode === 'left') && ctx.currentLeftPlayable) {
+        audio.playNote(ctx.currentLeftPlayable.info.midi, 0.55, { volume: 0.55 });
       }
     }
     syncVisuals(true);
@@ -568,6 +738,7 @@
     if (!state.isPlaying && state.metronomeEnabled) {
       const bi = clamped % state.song.beatsPerBar;
       if (state.checkedBeats[bi]) {
+        audio.unlock();
         audio.playMetronomeClick(bi === 0 ? 'accent' : 'regular');
       }
     }
@@ -587,15 +758,70 @@
     state.checkedBeats = new Array(state.song.beatsPerBar).fill(true);
     setBpm(state.song.defaultBpm);
 
-    $('songSelect').value = state.song.id;
-    document.querySelectorAll('.song-chip').forEach((chip) => {
-      const active = chip.dataset.songId === state.song.id;
-      chip.classList.toggle('is-active', active);
-      chip.setAttribute('aria-selected', String(active));
-    });
+    $('catalogCurrent').textContent = state.song.category + ' · ' + state.song.title;
 
     renderBeatCheckboxes();
     renderCurrentScore();
+  }
+
+  // ---------------- Version & Changelog Dialog ----------------
+  function initVersionUI() {
+    const verText = 'v' + (StavePad.VERSION || '1.1.0');
+    const verBtn = $('versionBtn');
+    const verBadge = $('dialogVersionNum');
+    if (verBtn) verBtn.textContent = verText;
+    if (verBadge) verBadge.textContent = verText;
+
+    const listEl = $('changelogList');
+    if (listEl && Array.isArray(StavePad.RELEASES)) {
+      listEl.innerHTML = StavePad.RELEASES.map(
+        (rel) =>
+          `<div class="release-block">
+            <h3>v${rel.version} <span class="release-date">${rel.date}</span></h3>
+            <ul>${rel.highlights.map((item) => `<li>${item}</li>`).join('')}</ul>
+          </div>`
+      ).join('');
+    }
+
+    const dialog = $('versionDialog');
+    function refreshDialogStatus() {
+      const online = navigator.onLine !== false;
+      $('offlineStatusPill').textContent = online ? '当前在线' : '离线模式运行中';
+      const standalone =
+        global.matchMedia('(display-mode: standalone)').matches || Boolean(navigator.standalone);
+      $('pwaModePill').textContent = standalone ? 'iPad 主屏幕全屏模式' : '浏览器模式';
+    }
+
+    if (verBtn && dialog) {
+      verBtn.addEventListener('click', () => {
+        refreshDialogStatus();
+        if (typeof dialog.showModal === 'function') dialog.showModal();
+        else dialog.setAttribute('open', '');
+      });
+    }
+
+    $('closeVersionBtn')?.addEventListener('click', () => dialog.close());
+    dialog?.addEventListener('click', (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+
+    $('refreshCacheBtn')?.addEventListener('click', async () => {
+      const btn = $('refreshCacheBtn');
+      btn.textContent = '正在刷新…';
+      try {
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.update()));
+        }
+        if ('caches' in global) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+      } catch (_) {
+        // ignore
+      }
+      global.location.reload();
+    });
   }
 
   // ---------------- Wire UI Events ----------------
@@ -616,10 +842,19 @@
       });
     });
 
+    document.querySelectorAll('#themePicker button[data-theme-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => applyTheme(btn.dataset.themePick, true));
+    });
+
+    document.querySelectorAll('#handModePicker button[data-hand-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => applyHandMode(btn.dataset.handMode, true));
+    });
+
     $('metronomeToggle').addEventListener('change', (e) => {
       state.metronomeEnabled = e.target.checked;
       syncMetronomeUI();
       if (state.metronomeEnabled && !state.isPlaying) {
+        audio.unlock();
         audio.playMetronomeClick('accent');
       }
     });
@@ -635,10 +870,6 @@
     });
 
     // Display options
-    $('grandStaffToggle').addEventListener('change', (e) => {
-      state.showGrandStaff = e.target.checked;
-      renderCurrentScore();
-    });
     $('solfegeToggle').addEventListener('change', (e) => {
       state.showSolfege = e.target.checked;
       $('labelModeSelect').disabled = !state.showSolfege;
@@ -676,14 +907,13 @@
       });
     }
 
-    // Unlock Web Audio on the very first touch/pointer gesture (critical for iPadOS Safari)
     const unlockOnce = () => audio.unlock();
     document.addEventListener('touchstart', unlockOnce, { once: true, passive: true });
     document.addEventListener('pointerdown', unlockOnce, { once: true, passive: true });
 
-    // Keyboard shortcuts
     document.addEventListener('keydown', (e) => {
       if (e.target.matches('input, select, textarea')) return;
+      if ($('versionDialog')?.open || $('catalog').open || (e.target === $('openCatalog') && e.code === 'Space')) return;
       if (e.code === 'Space') {
         e.preventDefault();
         togglePlayPause();
@@ -702,7 +932,6 @@
       }
     });
 
-    // Pause cleanly if browser tab is hidden
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && state.isPlaying) {
         pausePlayback();
@@ -718,7 +947,7 @@
         global.location.hostname === '127.0.0.1')
     ) {
       navigator.serviceWorker.register('./sw.js').catch(() => {
-        // Offline cache is progressive enhancement; ignore registration failures
+        // Offline cache is progressive enhancement
       });
     }
   }
@@ -727,19 +956,31 @@
   function init() {
     initSongSelector();
     buildMiniKeyboard();
+    initVersionUI();
     bindEvents();
     registerServiceWorker();
 
     const params = new URLSearchParams(global.location.search);
-    const initialSong = params.get('song') || SONGS[0].id;
-    if (params.get('grand') === '1') {
-      state.showGrandStaff = true;
-      $('grandStaffToggle').checked = true;
-    }
+
+    // Restore persisted or URL-overridden theme
+    const initialTheme = params.get('theme') || safeStorageGet('stavepad-theme') || 'classic';
+    applyTheme(initialTheme, false);
+
+    // Restore persisted or URL-overridden hand mode (default: 'both' two-hand grand staff)
+    const paramHand = params.get('hand') || (params.get('grand') === '0' ? 'right' : null);
+    const initialHand = paramHand || safeStorageGet('stavepad-hand-mode') || 'both';
+    state.handMode = ['both', 'right', 'left'].includes(initialHand) ? initialHand : 'both';
+    document.querySelectorAll('#handModePicker button[data-hand-mode]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.handMode === state.handMode));
+    });
+
     if (params.get('focus') === '1' && $('focusModeBtn')) {
       $('focusModeBtn').click();
     }
+
+    const initialSong = params.get('song') || SONGS[0].id;
     loadSong(initialSong);
+
     if (params.get('uncheck')) {
       const idx = Number(params.get('uncheck')) - 1;
       if (idx >= 0 && idx < state.checkedBeats.length) {
